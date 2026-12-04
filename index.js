@@ -211,11 +211,11 @@ export function createStructon(BaseClass) {
 			}
 		}
 
-		_mergeStructures(loadedStructures) {
+		_mergeStructures(loadedStructures, existingStructures) {
 			// On the fast path the BaseClass already calls _onLoadedStructures
 			// itself; only the standalone path needs to invoke it manually.
 			if (!fastPath && loadedStructures) onLoadedStructures.call(this, loadedStructures);
-			if (super._mergeStructures) return super._mergeStructures(loadedStructures);
+			if (super._mergeStructures) return super._mergeStructures(loadedStructures, existingStructures);
 		}
 
 		clearSharedData() {
