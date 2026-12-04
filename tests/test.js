@@ -474,8 +474,14 @@ suite('structon – shared data round-tripped through the encoder', function () 
 // ── shared structures loaded in the middle of a record ──────────────────────
 
 suite('structon – shared structures loaded in the middle of a record', function () {
-	for (const maxOwnStructures of [undefined, 256]) {
-		test(`a fresh reader keeps the record's own structures (maxOwnStructures: ${maxOwnStructures ?? 'default'})`, function () {
+	const StandaloneStructon = createStructon(LegacyPackr); // v1.11: no struct hooks → standalone path
+	const cases = [
+		{ name: 'one-byte record ids', Reader: Structon, maxOwnStructures: undefined, definitionByte: 0xd4 },
+		{ name: 'two-byte record ids', Reader: Structon, maxOwnStructures: 256, definitionByte: 0xd5 },
+		{ name: 'standalone path', Reader: StandaloneStructon, maxOwnStructures: undefined, definitionByte: 0xd4 },
+	];
+	for (const { name, Reader, maxOwnStructures, definitionByte } of cases) {
+		test(`a fresh reader keeps the record's own structures (${name})`, function () {
 			let savedBuffer = null;
 			const writer = new Structon({
 				structures: [],
@@ -487,11 +493,12 @@ suite('structon – shared structures loaded in the middle of a record', functio
 			// A full shared dictionary makes the record below define its own structures inline.
 			for (let i = 0; i < 32; i++) writer.encode({ ['shared' + i]: i });
 			assert.strictEqual(writer.decode(savedBuffer).length, 32);
-			// Own structures first, then a shared reference (the reader's first load), then an own one again.
+			// The shared reference has to fall between two uses of the same own structure.
 			const value = { id: 'r1', items: [{ x: 1, y: 2 }, { shared0: 0 }, { x: 3, y: 4 }] };
 			const buf = writer.encode(value);
+			assert.strictEqual(buf[0], definitionByte); // fixext 1 or 2: an inline record definition with a one- or two-byte id
 
-			const reader = new Structon({
+			const reader = new Reader({
 				getStructures() { return savedBuffer ? reader.decode(savedBuffer) : undefined; },
 			});
 			assert.deepStrictEqual(reader.decode(buf), value);
