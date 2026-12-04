@@ -471,6 +471,34 @@ suite('structon – shared data round-tripped through the encoder', function () 
 	});
 });
 
+// ── shared structures loaded in the middle of a record ──────────────────────
+
+suite('structon – shared structures loaded in the middle of a record', function () {
+	for (const maxOwnStructures of [undefined, 256]) {
+		test(`a fresh reader keeps the record's own structures (maxOwnStructures: ${maxOwnStructures ?? 'default'})`, function () {
+			let savedBuffer = null;
+			const writer = new Structon({
+				structures: [],
+				maxOwnStructures,
+				saveStructures(structures) { savedBuffer = writer.encode(structures); return true; },
+				getStructures() { return savedBuffer ? writer.decode(savedBuffer) : undefined; },
+			});
+			writer._writeStruct = () => 0;
+			// A full shared dictionary makes the record below define its own structures inline.
+			for (let i = 0; i < 32; i++) writer.encode({ ['shared' + i]: i });
+			assert.strictEqual(writer.decode(savedBuffer).length, 32);
+			// Own structures first, then a shared reference (the reader's first load), then an own one again.
+			const value = { id: 'r1', items: [{ x: 1, y: 2 }, { shared0: 0 }, { x: 3, y: 4 }] };
+			const buf = writer.encode(value);
+
+			const reader = new Structon({
+				getStructures() { return savedBuffer ? reader.decode(savedBuffer) : undefined; },
+			});
+			assert.deepStrictEqual(reader.decode(buf), value);
+		});
+	}
+});
+
 // ── struct-write disabled: records-mode output stays decodable without struct support ──
 //
 // A host can clear `_writeStruct` to fall back to plain msgpackr records mode while keeping
