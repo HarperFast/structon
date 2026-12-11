@@ -471,6 +471,41 @@ suite('structon – shared data round-tripped through the encoder', function () 
 	});
 });
 
+// ── shared structures loaded in the middle of a record ──────────────────────
+
+suite('structon – shared structures loaded in the middle of a record', function () {
+	const StandaloneStructon = createStructon(LegacyPackr); // v1.11: no struct hooks → standalone path
+	const cases = [
+		{ name: 'one-byte record ids', Reader: Structon, maxOwnStructures: undefined, definitionByte: 0xd4 },
+		{ name: 'two-byte record ids', Reader: Structon, maxOwnStructures: 256, definitionByte: 0xd5 },
+		{ name: 'standalone path', Reader: StandaloneStructon, maxOwnStructures: undefined, definitionByte: 0xd4 },
+	];
+	for (const { name, Reader, maxOwnStructures, definitionByte } of cases) {
+		test(`a fresh reader keeps the record's own structures (${name})`, function () {
+			let savedBuffer = null;
+			const writer = new Structon({
+				structures: [],
+				maxOwnStructures,
+				saveStructures(structures) { savedBuffer = writer.encode(structures); return true; },
+				getStructures() { return savedBuffer ? writer.decode(savedBuffer) : undefined; },
+			});
+			writer._writeStruct = () => 0;
+			// A full shared dictionary makes the record below define its own structures inline.
+			for (let i = 0; i < 32; i++) writer.encode({ ['shared' + i]: i });
+			assert.strictEqual(writer.decode(savedBuffer).length, 32);
+			// The shared reference has to fall between two uses of the same own structure.
+			const value = { id: 'r1', items: [{ x: 1, y: 2 }, { shared0: 0 }, { x: 3, y: 4 }] };
+			const buf = writer.encode(value);
+			assert.strictEqual(buf[0], definitionByte); // fixext 1 or 2: an inline record definition with a one- or two-byte id
+
+			const reader = new Reader({
+				getStructures() { return savedBuffer ? reader.decode(savedBuffer) : undefined; },
+			});
+			assert.deepStrictEqual(reader.decode(buf), value);
+		});
+	}
+});
+
 // ── struct-write disabled: records-mode output stays decodable without struct support ──
 //
 // A host can clear `_writeStruct` to fall back to plain msgpackr records mode while keeping
